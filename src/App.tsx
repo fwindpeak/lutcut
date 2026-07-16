@@ -116,6 +116,7 @@ export default function App() {
   const [selectedPresetId, setSelectedPresetId] = useState<string>('none');
   const [customLUT, setCustomLUT] = useState<LUT3D | null>(null);
   const [lutCache, setLutCache] = useState<Record<string, LUT3D>>({});
+  const [isLoadingPreset, setIsLoadingPreset] = useState<boolean>(false);
 
   // Exporting States
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -140,6 +141,9 @@ export default function App() {
     if (lutCache[selectedPresetId]) {
       return lutCache[selectedPresetId];
     }
+    if (selectedPresetId === 'sony-slog3') {
+      return null; // Return null (un-graded / preview standard) while loading
+    }
     // Generate and cache
     const generated = getPresetLUTData(selectedPresetId);
     if (generated) {
@@ -150,6 +154,32 @@ export default function App() {
   };
 
   const activeLUT = getActiveLUT();
+
+  // Async load official S-Log3 LUT cube file when selected
+  React.useEffect(() => {
+    if (selectedPresetId === 'sony-slog3' && !lutCache['sony-slog3']) {
+      setIsLoadingPreset(true);
+      fetch('/SLog3SGamut3.CineToLC-709TypeA.cube')
+        .then((res) => {
+          if (!res.ok) throw new Error('无法读取 SLog3 配置文件');
+          return res.text();
+        })
+        .then((text) => {
+          const parsed = parseCubeLUT(text, 'SLog3SGamut3.CineToLC-709TypeA.cube');
+          if (parsed.size > 0 && parsed.data.length > 0) {
+            setLutCache((prev) => ({ ...prev, 'sony-slog3': parsed }));
+          } else {
+            throw new Error('解析内置 SLog3 LUT 文件数据失败');
+          }
+          setIsLoadingPreset(false);
+        })
+        .catch((err) => {
+          console.error(err);
+          alert('无法加载内置的 S-Log3 还原 LUT 文件，请检查项目中的 public 文件夹下是否存在该文件。');
+          setIsLoadingPreset(false);
+        });
+    }
+  }, [selectedPresetId, lutCache]);
 
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -353,10 +383,19 @@ export default function App() {
           {videoFile && (
             <button
               onClick={handleExport}
-              className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold px-4 py-2 rounded-lg text-sm transition-all shadow-md hover:shadow-amber-500/20 active:scale-[0.98] cursor-pointer"
+              disabled={isLoadingPreset || isExporting}
+              className={`flex items-center gap-1.5 font-semibold px-4 py-2 rounded-lg text-sm transition-all shadow-md active:scale-[0.98] cursor-pointer ${
+                isLoadingPreset || isExporting
+                  ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed border border-zinc-700'
+                  : 'bg-amber-500 hover:bg-amber-400 text-zinc-950 hover:shadow-amber-500/20'
+              }`}
             >
-              <Download className="w-4 h-4 stroke-[2.5]" />
-              <span>快速渲染导出</span>
+              {isLoadingPreset ? (
+                <RefreshCw className="w-4 h-4 animate-spin text-zinc-500" />
+              ) : (
+                <Download className="w-4 h-4 stroke-[2.5]" />
+              )}
+              <span>{isLoadingPreset ? '正在载入 LUT...' : '快速渲染导出'}</span>
             </button>
           )}
         </div>
@@ -669,15 +708,21 @@ export default function App() {
                         {/* List Presets */}
                         {presetList.map((preset) => {
                           const isSelected = selectedPresetId === preset.id;
+                          const isLoadingThis = isSelected && isLoadingPreset;
                           return (
                             <button
                               key={preset.id}
-                              onClick={() => setSelectedPresetId(preset.id)}
+                              onClick={() => {
+                                if (!isLoadingPreset) {
+                                  setSelectedPresetId(preset.id);
+                                }
+                              }}
+                              disabled={isLoadingPreset && !isSelected}
                               className={`w-full text-left p-3.5 rounded-xl border transition-all relative overflow-hidden cursor-pointer ${
                                 isSelected
                                   ? 'bg-amber-500/5 border-amber-500/40 text-amber-500 shadow-md shadow-amber-500/5'
                                   : 'bg-zinc-900/50 border-zinc-900 hover:bg-zinc-900 text-zinc-300'
-                              }`}
+                              } ${isLoadingPreset && !isSelected ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
                               <div className="flex items-start justify-between">
                                 <div className="space-y-1">
@@ -691,6 +736,9 @@ export default function App() {
                                     }`}>
                                       {preset.category}
                                     </span>
+                                    {isLoadingThis && (
+                                      <RefreshCw className="w-3 h-3 animate-spin text-amber-500" />
+                                    )}
                                   </div>
                                   <h5 className="font-semibold text-xs flex items-center gap-1.5">
                                     {preset.name}
@@ -881,10 +929,19 @@ export default function App() {
                     {/* ACTION BUTTON */}
                     <button
                       onClick={handleExport}
-                      className="w-full py-4 bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-500 hover:brightness-110 active:brightness-95 text-zinc-950 font-bold rounded-2xl text-sm transition-all shadow-lg shadow-amber-500/10 flex items-center justify-center gap-2 cursor-pointer mt-4"
+                      disabled={isLoadingPreset || isExporting}
+                      className={`w-full py-4 font-bold rounded-2xl text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer mt-4 ${
+                        isLoadingPreset || isExporting
+                          ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed border border-zinc-700'
+                          : 'bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-500 hover:brightness-110 active:brightness-95 text-zinc-950 shadow-amber-500/10'
+                      }`}
                     >
-                      <Download className="w-5 h-5 stroke-[2.5]" />
-                      <span>立即开始调色并导出视频</span>
+                      {isLoadingPreset ? (
+                        <RefreshCw className="w-5 h-5 animate-spin text-zinc-500" />
+                      ) : (
+                        <Download className="w-5 h-5 stroke-[2.5]" />
+                      )}
+                      <span>{isLoadingPreset ? '正在载入内置 LUT...' : '立即开始调色并导出视频'}</span>
                     </button>
 
                   </div>

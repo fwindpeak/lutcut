@@ -144,7 +144,7 @@ export function applyLUT3DDirect(
 
 // Decodes Sony S-Log3 to Linear Light
 function sLog3ToLinear(v: number): number {
-  if (v >= 0.171) {
+  if (v >= 0.11615) {
     return Math.pow(10, (v - 0.42) / 0.2615) * 1.01 - 0.01;
   } else {
     return (v - 0.09) / 2.615;
@@ -153,7 +153,7 @@ function sLog3ToLinear(v: number): number {
 
 // Decodes Sony S-Log2 to Linear Light
 function sLog2ToLinear(v: number): number {
-  if (v >= 0.03) {
+  if (v >= 0.04662) {
     return (Math.pow(10, (v - 0.5) / 0.354) - 0.03) / 0.97;
   } else {
     return (v - 0.03) / 0.554;
@@ -227,14 +227,12 @@ export function generateSonySLog3LUT(): LUT3D {
 
     // 3. Apply LC-709TypeA Tone Curve (with soft highlight shoulder and lifted shadows/toe)
     const applyLC709TypeACurve = (v: number) => {
-      if (v <= 0) return 0.012; // Shadow lift (prevents harsh black crush)
+      if (v <= 0) return 0.012; // Shadow lift
       if (v <= 0.018) {
         return v * 4.2 + 0.012;
       }
-      // Low-contrast log/gamma mapping
       let out = 1.055 * Math.pow(v, 0.43) - 0.043;
       
-      // Highlight shoulder roll-off starting around 0.52 to compress super-whites gently
       if (out > 0.52) {
         const x = out - 0.52;
         out = 0.52 + 0.48 * (x / (0.38 + x));
@@ -246,38 +244,34 @@ export function generateSonySLog3LUT(): LUT3D {
     let outG = applyLC709TypeACurve(gLinear);
     let outB = applyLC709TypeACurve(bLinear);
 
-    // 4. Color Science: Skin tone and golden tint optimization (ARRI Alexa look mimicry)
-    // Enhance warm tones (yellow-orange region) to make skin tones look rich and oil-painted.
     const luma = 0.2126 * outR + 0.7152 * outG + 0.0722 * outB;
     
-    // Check if the pixel color is in the skin tone hue quadrant (red-yellow)
+    // Skin tone warm golden tint optimization
     if (outR > outG && outG > outB) {
       const skinRatio = (outR - outB) / (outR + 0.001);
       if (skinRatio > 0.25) {
-        outR *= 1.025; // Rich red/orange saturation
-        outG *= 0.995; // Keeps reds clean, avoiding greenish tint
-        outB *= 0.955; // Sells the warm golden hue
+        outR *= 1.025;
+        outG *= 0.995;
+        outB *= 0.955;
       }
     }
 
-    // 5. Highlight Desaturation
-    // As luminance moves above 0.6, we gradually desaturate to avoid artificial neon-looking highlights
+    // Highlight Desaturation
     if (luma > 0.6) {
-      const desatFactor = Math.min(1.0, (luma - 0.6) / 0.4); // 0 at 0.6, 1 at 1.0
-      const blend = desatFactor * 0.45; // Up to 45% desaturation at peak brightness
+      const desatFactor = Math.min(1.0, (luma - 0.6) / 0.4);
+      const blend = desatFactor * 0.45;
       outR = outR * (1 - blend) + luma * blend;
       outG = outG * (1 - blend) + luma * blend;
       outB = outB * (1 - blend) + luma * blend;
     }
 
-    // 6. Shadow Desaturation & Slight Cooling
-    // In very deep shadows, reduce noise by desaturating and adding a subtle slate-cool tint
+    // Shadow Desaturation & Slight Cooling
     if (luma < 0.12) {
       const blendShadow = ((0.12 - luma) / 0.12) * 0.25;
       outR = outR * (1 - blendShadow) + luma * blendShadow;
       outG = outG * (1 - blendShadow) + luma * blendShadow;
       outB = outB * (1 - blendShadow) + luma * blendShadow;
-      outB += (0.12 - luma) * 0.03; // Slate-blue tint in darks
+      outB += (0.12 - luma) * 0.03;
     }
 
     return [outR, outG, outB];
@@ -291,10 +285,10 @@ export function generateSonySLog2LUT(): LUT3D {
     const lg = sLog2ToLinear(g);
     const lb = sLog2ToLinear(b);
 
-    // SGamut -> Rec.709 Color Matrix
-    let rLinear = lr * 1.4552 + lg * -0.3705 + lb * -0.0847;
-    let gLinear = lr * -0.0903 + lg * 1.1219 + lb * -0.0316;
-    let bLinear = lr * -0.0186 + lg * -0.0863 + lb * 1.1049;
+    // Official S-Gamut -> Rec.709 Color Matrix
+    let rLinear = lr * 1.836480 + lg * -0.773539 + lb * -0.062941;
+    let gLinear = lr * -0.198336 + lg * 1.258284 + lb * -0.059948;
+    let bLinear = lr * -0.018025 + lg * -0.084323 + lb * 1.102349;
 
     rLinear = Math.max(0, rLinear);
     gLinear = Math.max(0, gLinear);
@@ -316,9 +310,7 @@ export function generateSonySLog2LUT(): LUT3D {
 // 3. Sony S-Cinetone profile (soft highlight roll-off, saturated skin-tones)
 export function generateSonySCinetoneLUT(): LUT3D {
   return buildProceduralLUT('Sony S-Cinetone', (r, g, b) => {
-    // S-Cinetone is based on Rec709 but with a custom curve
-    // It desaturates shadows, keeps rich mids, and rolls off highlights gracefully.
-    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
     // Rich midtone contrast: push r, g, b slightly based on distance to luma
     let outR = r + (r - luma) * 0.15;
@@ -339,7 +331,7 @@ export function generateSonySCinetoneLUT(): LUT3D {
 
     // Desaturate deep shadows
     if (luma < 0.2) {
-      const factor = luma / 0.2; // 0 to 1
+      const factor = luma / 0.2;
       const gray = luma;
       outR = gray + (outR - gray) * factor;
       outG = gray + (outG - gray) * factor;
@@ -353,20 +345,20 @@ export function generateSonySCinetoneLUT(): LUT3D {
 // 4. Cinematic Teal & Orange LUT
 export function generateTealAndOrangeLUT(): LUT3D {
   return buildProceduralLUT('Cinematic Teal & Orange', (r, g, b) => {
-    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
     // Teal & Orange highlights / shadows blending
-    // Highlights: Orange shift [1.0, 0.70, 0.40]
-    // Shadows: Teal shift [0.30, 0.80, 0.95]
-    const highWeight = Math.pow(luma, 1.8);
-    const shadowWeight = Math.pow(1 - luma, 1.8);
+    // Highlights: Orange shift [1.0, 0.68, 0.38]
+    // Shadows: Teal shift [0.15, 0.65, 0.85]
+    const highWeight = Math.pow(luma, 1.5);
+    const shadowWeight = Math.pow(1 - luma, 1.5);
 
     const orangeR = 1.0, orangeG = 0.68, orangeB = 0.38;
-    const tealR = 0.22, tealG = 0.72, tealB = 0.88;
+    const tealR = 0.15, tealG = 0.65, tealB = 0.85;
 
-    let outR = r + (orangeR - r) * highWeight * 0.25 + (tealR - r) * shadowWeight * 0.15;
-    let outG = g + (orangeG - g) * highWeight * 0.15 + (tealG - g) * shadowWeight * 0.15;
-    let outB = b + (orangeB - b) * highWeight * 0.05 + (tealB - b) * shadowWeight * 0.25;
+    let outR = r + (orangeR - r) * highWeight * 0.22 + (tealR - r) * shadowWeight * 0.18;
+    let outG = g + (orangeG - g) * highWeight * 0.12 + (tealG - g) * shadowWeight * 0.10;
+    let outB = b + (orangeB - b) * highWeight * 0.02 + (tealB - b) * shadowWeight * 0.26;
 
     // Boost overall contrast slightly
     outR = applyContrastSCurve(outR);
@@ -381,9 +373,9 @@ export function generateTealAndOrangeLUT(): LUT3D {
 export function generateWarmVintageLUT(): LUT3D {
   return buildProceduralLUT('Warm Vintage Film', (r, g, b) => {
     // Lift blacks, compress highlights, warm tint
-    let outR = r * 0.88 + 0.06;
-    let outG = g * 0.84 + 0.05;
-    let outB = b * 0.78 + 0.04;
+    let outR = r * 0.85 + 0.08;
+    let outG = g * 0.82 + 0.06;
+    let outB = b * 0.75 + 0.04;
 
     // S-curve contrast
     outR = applyContrastSCurve(outR);
@@ -391,12 +383,12 @@ export function generateWarmVintageLUT(): LUT3D {
     outB = applyContrastSCurve(outB);
 
     // Warm highlights
-    const luma = 0.299 * outR + 0.587 * outG + 0.114 * outB;
-    if (luma > 0.5) {
-      const f = (luma - 0.5) * 0.2;
+    const luma = 0.2126 * outR + 0.7152 * outG + 0.0722 * outB;
+    if (luma > 0.4) {
+      const f = (luma - 0.4) * 0.18;
       outR += f;
-      outG += f * 0.5;
-      outB -= f * 0.3;
+      outG += f * 0.4;
+      outB -= f * 0.4;
     }
 
     return [outR, outG, outB];
@@ -406,12 +398,12 @@ export function generateWarmVintageLUT(): LUT3D {
 // 6. Cyberpunk Matrix Green LUT
 export function generateMatrixGreenLUT(): LUT3D {
   return buildProceduralLUT('Matrix Cyberpunk Green', (r, g, b) => {
-    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
     // Desaturate and push strong green tint in shadows and midtones, keep highlights neutral
-    let outR = luma * 0.6;
-    let outG = luma * 1.15;
-    let outB = luma * 0.7;
+    let outR = luma * 0.55;
+    let outG = luma * 1.20;
+    let outB = luma * 0.65;
 
     // Blend back some original color based on luminance
     outR = outR * (1 - luma) + r * luma;
