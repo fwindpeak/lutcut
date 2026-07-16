@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LutCut</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#09090b" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <script type="module" crossorigin src="./assets/index-DRcFzVlm.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CkBv-ZeL.css">
+</head>
+
+<body>
+  <div id="root"></div>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').then((registration) => {
+          console.log('[PWA] Service Worker registered with scope:', registration.scope);
+
+          // If the page is not crossOriginIsolated and the worker is active, reload once to enforce COOP/COEP isolation headers
+          if (!window.crossOriginIsolated && registration.active) {
+            if (!sessionStorage.getItem('coi-reloaded')) {
+              sessionStorage.setItem('coi-reloaded', 'true');
+              window.location.reload();
+            }
+          } else if (window.crossOriginIsolated) {
+            sessionStorage.removeItem('coi-reloaded');
+          }
+        }).catch((err) => {
+          console.error('[PWA] Service Worker registration failed:', err);
+        });
+      });
+    }
+  </script>
+</body>
+
+</html>
